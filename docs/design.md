@@ -65,8 +65,6 @@ The site-targets file contains:
 
 ### Observed Data Issues
 
-The following issues were identified during source-data inspection:
-
 - Multiple timestamp formats are present.
 - June 2026 has a different file structure.
 - Some completion timestamps are blank.
@@ -79,22 +77,79 @@ The following issues were identified during source-data inspection:
 
 ## 3. Proposed DuckDB Data Model
 
-The proposed data model will contain the following tables:
+The proposed data model contains the following ten tables:
 
-| Table Name | Purpose |
+- raw_requests
+- rejects
+- run_log
+- dim_site
+- dim_category
+- dim_calendar
+- fact_requests
+- fact_daily_site_category
+- fact_monthly_site_statement
+- weekly_site_summary
+
+All tables described below represent the proposed database design and will be implemented during pipeline development.
+
+### 3.1 Raw Table: raw_requests
+
+Stores original source records along with file-level and row-level lineage.
+
+| Column Name | Data Type |
 |---|---|
-| raw_requests | Stores source records with original values |
-| rejects | Stores records that fail validation |
-| run_log | Maintains pipeline execution history |
-| dim_site | Stores standardised site information |
-| dim_category | Stores standardised request categories and priority mapping |
-| dim_calendar | Stores calendar and date-related information |
-| fact_requests | Stores validated and deduplicated service requests |
-| fact_daily_site_category | Stores daily request metrics by site and category |
-| fact_monthly_site_statement | Stores monthly site-level performance and penalty figures |
-| weekly_site_summary | Stores weekly site performance and backlog summaries |
+| raw_id | BIGINT |
+| req_no | VARCHAR |
+| raised_on | VARCHAR |
+| completed_on | VARCHAR |
+| category | VARCHAR |
+| site | VARCHAR |
+| status | VARCHAR |
+| source | VARCHAR |
+| resident | VARCHAR |
+| mobile | VARCHAR |
+| flat | VARCHAR |
+| priority | VARCHAR |
+| source_filename | VARCHAR |
+| source_row_number | INTEGER |
+| load_timestamp | TIMESTAMP |
 
-### 3.1 Dimension Table: dim_site
+### 3.2 Rejects Table: rejects
+
+Stores records that fail validation and their rejection details.
+
+| Column Name | Data Type |
+|---|---|
+| reject_id | BIGINT |
+| raw_id | BIGINT |
+| req_no | VARCHAR |
+| source_filename | VARCHAR |
+| source_row_number | INTEGER |
+| reason_code | VARCHAR |
+| reason_description | VARCHAR |
+| rejected_at | TIMESTAMP |
+
+### 3.3 Run Log Table: run_log
+
+Maintains pipeline execution history and audit information.
+
+| Column Name | Data Type |
+|---|---|
+| run_id | BIGINT |
+| source_filename | VARCHAR |
+| file_checksum | VARCHAR |
+| start_time | TIMESTAMP |
+| end_time | TIMESTAMP |
+| total_rows | INTEGER |
+| accepted_rows | INTEGER |
+| rejected_rows | INTEGER |
+| duplicate_rows | INTEGER |
+| run_status | VARCHAR |
+| error_message | VARCHAR |
+
+### 3.4 Dimension Table: dim_site
+
+Stores standardised site information.
 
 | Column Name | Data Type |
 |---|---|
@@ -103,7 +158,9 @@ The proposed data model will contain the following tables:
 | site_alias | VARCHAR |
 | is_active | BOOLEAN |
 
-### 3.2 Dimension Table: dim_category
+### 3.5 Dimension Table: dim_category
+
+Stores standardised request categories and priority mapping.
 
 | Column Name | Data Type |
 |---|---|
@@ -113,7 +170,9 @@ The proposed data model will contain the following tables:
 | reporting_priority | VARCHAR |
 | is_excluded | BOOLEAN |
 
-### 3.3 Dimension Table: dim_calendar
+### 3.6 Dimension Table: dim_calendar
+
+Stores calendar and date-related information.
 
 | Column Name | Data Type |
 |---|---|
@@ -125,7 +184,9 @@ The proposed data model will contain the following tables:
 | week_number | INTEGER |
 | day_name | VARCHAR |
 
-### 3.4 Fact Table: fact_requests
+### 3.7 Fact Table: fact_requests
+
+Stores validated and deduplicated service requests.
 
 | Column Name | Data Type |
 |---|---|
@@ -143,9 +204,11 @@ The proposed data model will contain the following tables:
 | is_sla_breached | BOOLEAN |
 | penalty_amount | DECIMAL |
 
-Resident name and mobile number will not be included in analytical reporting tables.
+Resident names and mobile numbers will not be included in analytical reporting tables.
 
-### 3.5 Aggregate Table: fact_daily_site_category
+### 3.8 Daily Table: fact_daily_site_category
+
+Stores daily request metrics by site and category.
 
 | Column Name | Data Type |
 |---|---|
@@ -157,7 +220,9 @@ Resident name and mobile number will not be included in analytical reporting tab
 | open_requests | INTEGER |
 | breached_requests | INTEGER |
 
-### 3.6 Aggregate Table: fact_monthly_site_statement
+### 3.9 Monthly Table: fact_monthly_site_statement
+
+Stores monthly site-level performance and penalty figures.
 
 | Column Name | Data Type |
 |---|---|
@@ -171,7 +236,9 @@ Resident name and mobile number will not be included in analytical reporting tab
 | monthly_cap | DECIMAL |
 | final_penalty | DECIMAL |
 
-### 3.7 Aggregate Table: weekly_site_summary
+### 3.10 Weekly Table: weekly_site_summary
+
+Stores weekly site performance and backlog summaries.
 
 | Column Name | Data Type |
 |---|---|
@@ -185,20 +252,6 @@ Resident name and mobile number will not be included in analytical reporting tab
 | ageing_0_24_hours | INTEGER |
 | ageing_24_48_hours | INTEGER |
 | ageing_above_48_hours | INTEGER |
-
-### 3.8 Control Tables
-
-**raw_requests**
-
-Stores the original source data along with source filename, load timestamp, and row-level lineage.
-
-**rejects**
-
-Stores rejected records, rejection reason codes, source filename, and source row number.
-
-**run_log**
-
-Stores pipeline execution details such as run ID, filename, checksum, load time, row counts, and run status.
 
 ## 4. Row Validation Rules
 
@@ -235,8 +288,6 @@ Blank completion timestamps will not automatically be treated as rejected record
 
 ## 6. Business Measures and Calculations
 
-The platform will calculate the following measures:
-
 | Measure | Proposed Calculation |
 |---|---|
 | Total Requests | Count of unique eligible requests |
@@ -254,7 +305,7 @@ The platform will calculate the following measures:
 - Reporting month will be assigned using the request raised date.
 - The SLA clock will start when the request is raised.
 - Working-hours calculations will follow the applicable site-level hours basis.
-- Reporting priority will be derived from the approved category mapping, not directly from the source PRIORITY field.
+- Reporting priority will be derived from the approved category mapping.
 - Amenity bookings and visitor passes will be excluded.
 - TEST records will be excluded.
 - Blank site values will be mapped to Unallocated.
@@ -275,7 +326,7 @@ The proposed pipeline will follow these steps:
 6. Store rejected records in the rejects table with reason codes.
 7. Standardise site and category values.
 8. Identify and remove duplicate real requests.
-9. Derive reporting priority using the approved category mapping.
+9. Derive reporting priority using approved category mapping.
 10. Calculate response duration and SLA status.
 11. Calculate applicable penalty amounts.
 12. Load validated records into fact_requests.
@@ -309,8 +360,6 @@ If a source file is replaced, the pipeline will identify the changed checksum an
 Published monthly statements will be stored as snapshots so that loading later months does not change previously published monthly figures.
 
 ## 9. Privacy and Security
-
-The platform will follow these privacy principles:
 
 - Original source files will remain unchanged.
 - Resident names and mobile numbers will be restricted to raw source storage.
