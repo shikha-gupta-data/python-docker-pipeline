@@ -2,934 +2,532 @@ Aravali Estates – Service Analytics Platform Design Document
 
 Project: CivicPulse Phase 1 – Data Foundation and Service Analytics
 Client: Aravali Estates Facility Services Private Limited
-BRD: LV/DEL/BRD/2026-124, Version 1.0
-Version: 1.0.0
-Status: Draft – Pending Mentor/Client Approval
-Data Period: November 2025 to October 2026
-Source Data: 12 monthly CSV files and one site-targets CSV
-Total Source Rows: 31,722
+BRD Reference: LV/DEL/BRD/2026-124 v1.0
+Document Version: 1.0.0
+Status: Draft – Pending Mentor and Client Approval
+Data Period: November 2025 – October 2026
 
 1. Purpose and Design Principles
 
-This document describes the proposed DuckDB data model, validation rules, row-check reason codes, analytical measures and reporting tables for the Aravali Estates Service Analytics Platform.
+The purpose of this document is to define the proposed data architecture and processing design for the Aravali Estates Service Analytics Platform.
 
-The objective is to create a reliable analytical foundation for service requests, SLA performance, backlog monitoring and monthly penalty statements.
+The platform will convert the client's service request data into a reliable analytical dataset for operational reporting, SLA monitoring, site performance analysis, and monthly penalty calculations.
 
-1.1 Design Principles
+The design follows these principles:
 
-Original source files must remain unchanged.
+Preserve original source files without modification.
 
-Every source row must be accounted for as loaded or set aside with a documented reason.
+Maintain data quality and row-level traceability.
 
-For every file, rows read must equal rows loaded plus rows set aside.
+Separate valid records from rejected records.
 
-Repeated loading of the same file must not create duplicate records.
+Avoid duplicate counting of the same service request.
 
-Site-specific contract targets must be used for SLA and penalty calculations.
+Protect resident personal information.
 
-Requests with blank site values must be assigned to Unallocated.
-
-TEST records, amenity bookings and visitor passes must be excluded from service-request measures.
-
-Resident names and mobile numbers must not appear in analytical tables, dashboards, reports or logs.
-
-DuckDB will be used as the analytical database, with Parquet as the proposed storage format.
-
-All analytical calculations must be reproducible through SQL queries.
+Make the data pipeline repeatable and auditable.
 
 2. Source Data Description
 
-2.1 Monthly Request Files
+The client has provided:
 
-The project contains 12 monthly CSV files covering November 2025 to October 2026.
+12 monthly service request CSV files covering November 2025 to October 2026.
 
-The source columns are:
+One site-targets CSV file.
+
+The monthly request files contain the following columns:
+
+Column Name
+
+Description
 
 REQ_NO
 
+Service request number
+
 RAISED_ON
+
+Request creation date and time
 
 COMPLETED_ON
 
+Request completion date and time
+
 CATEGORY
 
+Service request category
+
 SITE
+
+Site or property name
 
 STATUS
 
+Current request status
+
 SOURCE
+
+Request source or channel
 
 RESIDENT
 
+Resident name
+
 MOBILE
+
+Resident mobile number
 
 FLAT
 
+Flat or unit number
+
 PRIORITY
 
-2.2 Observed Data Quality Issues
-
-The following conditions have been identified:
-
-Multiple date and timestamp formats are present.
-
-The June 2026 file has a different structure and requires investigation.
-
-COMPLETED_ON may be blank for open requests.
-
-Some completion timestamps appear earlier than raised timestamps.
-
-Category names contain spelling and case variations.
-
-Site names contain short and long forms.
-
-Some site values are blank.
-
-Status values have inconsistent letter casing.
-
-Entered priority values include P1, P2, P3, Urgent, High and blanks.
-
-Some request numbers appear more than once because of multiple reporting channels.
-
-2.3 Site Targets File
+Source priority value
 
 The site-targets file contains:
 
+Column Name
+
+Description
+
 SITE
+
+Site name
 
 P1_HRS
 
+P1 response target hours
+
 P2_HRS
+
+P2 response target hours
 
 P3_HRS
 
+P3 response target hours
+
 HOURS_BASIS
+
+Working-hours basis
 
 P1_RATE
 
+P1 penalty rate
+
 P2_RATE
+
+P2 penalty rate
 
 P3_RATE
 
+P3 penalty rate
+
 MONTHLY_CAP_RS
 
-The file contains 14 site records.
+Monthly penalty cap
 
-The target values will be used for contract-specific SLA and penalty calculations. Working-hours rules and category-to-priority mapping require client confirmation.
+Source data volume: 31,722 service request rows across 12 monthly files, plus 14 site-target records.
+
+Observed Data Issues
+
+The following issues were identified during source-data inspection:
+
+Multiple timestamp formats are present.
+
+June 2026 has a different file structure.
+
+Some completion timestamps are blank.
+
+Some completion timestamps appear earlier than raised timestamps.
+
+Category names have aliases and inconsistent spellings.
+
+Site names have aliases and some blank values.
+
+Status values have different letter cases.
+
+Priority values include P1, P2, P3, Urgent, High, and blanks.
+
+Some request numbers may appear more than once across different channels.
 
 3. Proposed DuckDB Data Model
 
-The proposed data model contains raw, audit, dimension, fact and reporting tables.
+The proposed data model will contain the following tables:
 
-3.1 Raw Table – raw_requests
+Table Name
 
-Purpose: Store original source records without changing their received values.
+Purpose
 
-Column Name
+raw_requests
 
-Data Type
+Stores source records with original values
 
-Description
+rejects
 
-source_file
+Stores records that fail validation
 
-VARCHAR
+run_log
 
-Original source filename
+Maintains pipeline execution history
 
-source_row_number
+dim_site
 
-BIGINT
+Stores standardised site information
 
-Row number in source file
+dim_category
 
-ingested_at
+Stores standardised request categories and priority mapping
 
-TIMESTAMP
+dim_calendar
 
-Ingestion timestamp
+Stores calendar and date-related information
 
-req_no_raw
+fact_requests
 
-VARCHAR
+Stores validated and deduplicated service requests
 
-Original request number
+fact_daily_site_category
 
-raised_on_raw
+Stores daily request metrics by site and category
 
-VARCHAR
+fact_monthly_site_statement
 
-Original raised timestamp
+Stores monthly site-level performance and penalty figures
 
-completed_on_raw
+weekly_site_summary
 
-VARCHAR
+Stores weekly site performance and backlog summaries
 
-Original completion timestamp
-
-category_raw
-
-VARCHAR
-
-Original category
-
-site_raw
-
-VARCHAR
-
-Original site
-
-status_raw
-
-VARCHAR
-
-Original status
-
-source_raw
-
-VARCHAR
-
-Original channel
-
-resident_raw
-
-VARCHAR
-
-Resident name; restricted raw data only
-
-mobile_raw
-
-VARCHAR
-
-Mobile number; restricted raw data only
-
-flat_raw
-
-VARCHAR
-
-Original flat reference
-
-priority_raw
-
-VARCHAR
-
-Original entered priority
-
-Resident names and mobile numbers must remain restricted to the raw data layer.
-
-3.2 Rejects Table – rejects
-
-Purpose: Store rows that are excluded from curated processing, with their reasons.
+3.1 Dimension Table: dim_site
 
 Column Name
 
 Data Type
 
-Description
-
-reject_id
-
-BIGINT
-
-Unique reject identifier
-
-run_id
-
-VARCHAR
-
-Related load run
-
-source_file
-
-VARCHAR
-
-Source filename
-
-source_row_number
-
-BIGINT
-
-Original row number
-
-req_no
-
-VARCHAR
-
-Request number, if available
-
-reason_code
-
-VARCHAR
-
-Validation or exclusion reason
-
-reason_detail
-
-VARCHAR
-
-Explanation without personal information
-
-recorded_at
-
-TIMESTAMP
-
-Reject timestamp
-
-Resident names and mobile numbers must not be stored in this table.
-
-3.3 Run Log Table – run_log
-
-Purpose: Maintain an audit record for every file-loading attempt.
-
-Column Name
-
-Data Type
-
-Description
-
-run_id
-
-VARCHAR
-
-Unique load run identifier
-
-source_file
-
-VARCHAR
-
-Source filename
-
-file_checksum
-
-VARCHAR
-
-File fingerprint
-
-started_at
-
-TIMESTAMP
-
-Load start time
-
-finished_at
-
-TIMESTAMP
-
-Load finish time
-
-rows_read
-
-BIGINT
-
-Total source rows read
-
-rows_loaded
-
-BIGINT
-
-Source rows accepted into curated processing
-
-rows_set_aside
-
-BIGINT
-
-Rows rejected or excluded with reasons
-
-duration_seconds
-
-DOUBLE
-
-Processing duration
-
-run_status
-
-VARCHAR
-
-SUCCESS or FAILED
-
-error_message
-
-VARCHAR
-
-Technical error without personal data
-
-Every source row must be accounted for exactly once.
-
-Required reconciliation:
-
-rows_read = rows_loaded + rows_set_aside
-
-3.4 Site Dimension – dim_site
-
-Purpose: Store canonical site information and contract targets.
-
-Column Name
-
-Data Type
-
-Description
-
-site_key
+site_id
 
 INTEGER
-
-Unique site identifier
 
 site_name
 
 VARCHAR
 
-Canonical site name
-
-hours_basis
+site_alias
 
 VARCHAR
 
-CLOCK or WORKING
+is_active
 
-p1_allowed_hours
+BOOLEAN
 
-DECIMAL(8,2)
-
-P1 target hours
-
-p2_allowed_hours
-
-DECIMAL(8,2)
-
-P2 target hours
-
-p3_allowed_hours
-
-DECIMAL(8,2)
-
-P3 target hours
-
-p1_penalty_rate_rs
-
-DECIMAL(12,2)
-
-P1 penalty rate
-
-p2_penalty_rate_rs
-
-DECIMAL(12,2)
-
-P2 penalty rate
-
-p3_penalty_rate_rs
-
-DECIMAL(12,2)
-
-P3 penalty rate
-
-monthly_cap_rs
-
-DECIMAL(12,2)
-
-Monthly penalty cap
-
-Blank site values will be assigned to Unallocated. Unknown nonblank site values must be reviewed rather than silently mapped.
-
-3.5 Category Dimension – dim_category
-
-Purpose: Store standardised request categories and approved priority mapping.
+3.2 Dimension Table: dim_category
 
 Column Name
 
 Data Type
 
-Description
-
-category_key
+category_id
 
 INTEGER
-
-Unique category identifier
 
 category_name
 
 VARCHAR
 
-Canonical category name
-
-priority_code
+category_alias
 
 VARCHAR
 
-P1, P2 or P3
-
-is_service_request
-
-BOOLEAN
-
-Indicates service request eligibility
-
-is_mapping_confirmed
-
-BOOLEAN
-
-Indicates client approval
-
-mapping_note
+reporting_priority
 
 VARCHAR
 
-Mapping explanation
+is_excluded
 
-Reporting priority must be derived from the approved category mapping, not directly from the entered PRIORITY column.
+BOOLEAN
 
-3.6 Calendar Dimension – dim_calendar
-
-Purpose: Store calendar information for consistent daily, weekly and monthly reporting.
+3.3 Dimension Table: dim_calendar
 
 Column Name
 
 Data Type
-
-Description
 
 date_key
 
 INTEGER
 
-Unique date key in YYYYMMDD format
-
 calendar_date
 
 DATE
 
-Calendar date
+year
 
-year_number
+INTEGER
 
-SMALLINT
+month
 
-Calendar year
+INTEGER
 
-month_number
+month_name
 
-SMALLINT
+VARCHAR
 
-Month number
+week_number
 
-month_start
-
-DATE
-
-First day of the month
-
-day_number
-
-SMALLINT
-
-Day of the month
+INTEGER
 
 day_name
 
 VARCHAR
 
-Day name
-
-is_weekend
-
-BOOLEAN
-
-Indicates Saturday or Sunday
-
-3.7 Request Fact Table – fact_requests
-
-Purpose: Store one curated record per real service request.
+3.4 Fact Table: fact_requests
 
 Column Name
 
 Data Type
 
-Description
+request_id
 
-request_key
-
-BIGINT
-
-Unique request identifier
+INTEGER
 
 req_no
 
 VARCHAR
 
-Request reference
-
-site_key
-
-INTEGER
-
-Site dimension key
-
-category_key
-
-INTEGER
-
-Category dimension key
-
-raised_at
+raised_on
 
 TIMESTAMP
 
-Request raised timestamp
-
-completed_at
+completed_on
 
 TIMESTAMP
 
-Completion timestamp; nullable
-
-raised_date_key
+site_id
 
 INTEGER
 
-Raised date key
-
-completed_date_key
+category_id
 
 INTEGER
-
-Completion date key; nullable
 
 status
 
 VARCHAR
 
-Standardised request status
-
-source_channel
+source
 
 VARCHAR
 
-Request channel
-
-flat_reference
+priority
 
 VARCHAR
 
-Flat or tower reference
+response_hours
 
-entered_priority
+DECIMAL
 
-VARCHAR
+sla_target_hours
 
-Original priority for audit
+DECIMAL
 
-derived_priority
-
-VARCHAR
-
-Approved category-based priority
-
-is_currently_on_hold
+is_sla_breached
 
 BOOLEAN
 
-Current hold status
+penalty_amount
 
-source_file
+DECIMAL
 
-VARCHAR
+Resident name and mobile number will not be included in analytical reporting tables.
 
-Source filename
-
-source_row_number
-
-BIGINT
-
-Retained source row number
-
-deduplication_group
-
-VARCHAR
-
-Duplicate request grouping reference
-
-Each real request must be counted once. Historical hold duration cannot be calculated from current status alone.
-
-3.8 Daily Site Summary – fact_daily_site_category
-
-Purpose: Provide daily operational metrics by site and category.
+3.5 Aggregate Table: fact_daily_site_category
 
 Column Name
 
 Data Type
 
-Description
-
-activity_date_key
-
-INTEGER
-
-Calendar date key
-
-site_key
-
-INTEGER
-
-Site identifier
-
-category_key
-
-INTEGER
-
-Category identifier
-
-requests_opened
-
-BIGINT
-
-Requests raised
-
-requests_completed
-
-BIGINT
-
-Requests completed
-
-open_at_end_of_day
-
-BIGINT
-
-Requests still open
-
-open_beyond_contract_time
-
-BIGINT
-
-Open requests beyond applicable SLA
-
-The table grain will be one row per date, site and category.
-
-3.9 Monthly Site Statement – fact_monthly_site_statement
-
-Purpose: Provide monthly penalty and SLA performance by site and priority.
-
-Column Name
-
-Data Type
-
-Description
-
-statement_month
+report_date
 
 DATE
 
-First day of reporting month
-
-site_key
+site_id
 
 INTEGER
 
-Site identifier
+category_id
 
-derived_priority
+INTEGER
 
-VARCHAR
+total_requests
 
-P1, P2 or P3
+INTEGER
 
-requests_raised
+completed_requests
 
-BIGINT
+INTEGER
 
-Requests raised
+open_requests
 
-requests_completed
+INTEGER
 
-BIGINT
+breached_requests
 
-Requests completed
+INTEGER
 
-completed_within_contract_time
-
-BIGINT
-
-Requests completed within SLA
-
-breach_count
-
-BIGINT
-
-Number of SLA breaches
-
-penalty_rate_rs
-
-DECIMAL(12,2)
-
-Applicable penalty rate
-
-penalty_before_cap_rs
-
-DECIMAL(14,2)
-
-Penalty before cap
-
-monthly_cap_rs
-
-DECIMAL(12,2)
-
-Monthly contract cap
-
-penalty_exposure_rs
-
-DECIMAL(14,2)
-
-Penalty after applying cap
-
-calculation_version
-
-VARCHAR
-
-Calculation rule version
-
-built_at
-
-TIMESTAMP
-
-Snapshot creation timestamp
-
-Published monthly statements must be stored as reproducible snapshots. Loading later months must not change previously published monthly statements.
-
-3.10 Weekly Site Summary – weekly_site_summary
-
-Purpose: Provide the weekly request position by site for management review.
+3.6 Aggregate Table: fact_monthly_site_statement
 
 Column Name
 
 Data Type
 
-Description
-
-week_start
+report_month
 
 DATE
 
-Start date of reporting week
-
-site_key
+site_id
 
 INTEGER
 
-Site identifier
+total_requests
 
-brought_forward
+INTEGER
 
-BIGINT
+completed_requests
 
-Pending requests carried forward
+INTEGER
 
-requests_raised
+open_requests
 
-BIGINT
+INTEGER
 
-Requests raised during the week
+breached_requests
 
-requests_completed
+INTEGER
 
-BIGINT
+total_penalty
 
-Requests completed during the week
+DECIMAL
 
-pending_requests
+monthly_cap
 
-BIGINT
+DECIMAL
 
-Pending requests at week end
+final_penalty
 
-pending_beyond_sla
+DECIMAL
 
-BIGINT
+3.7 Aggregate Table: weekly_site_summary
 
-Pending requests beyond contract time
+Column Name
 
-The weekly report will show brought forward, raised, completed, pending and pending beyond contract time. The reporting week definition must be confirmed with the client.
+Data Type
+
+week_start_date
+
+DATE
+
+week_end_date
+
+DATE
+
+site_id
+
+INTEGER
+
+total_requests
+
+INTEGER
+
+completed_requests
+
+INTEGER
+
+open_requests
+
+INTEGER
+
+backlog_count
+
+INTEGER
+
+ageing_0_24_hours
+
+INTEGER
+
+ageing_24_48_hours
+
+INTEGER
+
+ageing_above_48_hours
+
+INTEGER
+
+3.8 Control Tables
+
+raw_requests
+
+Stores the original source data along with source filename, load timestamp, and row-level lineage.
+
+rejects
+
+Stores rejected records, rejection reason codes, source filename, and source row number.
+
+run_log
+
+Stores pipeline execution details such as run ID, filename, checksum, load time, row counts, and run status.
 
 4. Row Validation Rules
 
-The following validation rules will be applied before records are included in curated analytical tables.
-
-Rule
+Each incoming record will be checked before being included in the analytical fact table.
 
 Validation
 
-Proposed Handling
+Proposed Rule
 
-Request ID
+Request Number
 
 REQ_NO must not be blank
 
-Set aside with reason code
+Raised Date
 
-Raised timestamp
+RAISED_ON must be a valid timestamp
 
-RAISED_ON must be parseable
+Completion Date
 
-Set aside if invalid
+COMPLETED_ON may be blank for open requests
 
-Completion timestamp
+Completion Sequence
 
-Nonblank COMPLETED_ON must be parseable
-
-Set aside if invalid
-
-Completion order
-
-Completion must not be earlier than raised time
-
-Set aside for review
-
-Category
-
-Category must map to an approved category
-
-Set aside if unknown
+COMPLETED_ON earlier than RAISED_ON will be flagged
 
 Site
 
-Site must map to a known site
+Blank site will be mapped to Unallocated
 
-Blank maps to Unallocated; unknown nonblank value requires review
+Category
+
+Category aliases will be standardised
 
 Status
 
-Status must map to an approved status
+Status values will be standardised
 
-Set aside if unknown
+Test Records
 
-Duplicate request
+TEST records will be excluded from reporting
 
-Repeated channel copies must represent one real request
+Excluded Categories
 
-Retain one canonical request and account for duplicate rows
+AMENITY BOOKING and VISITOR PASS will be excluded
 
-TEST records
+Duplicate Requests
 
-TEST records are not service requests
+Same real request across channels will count once
 
-Exclude with reason
+Priority
 
-Non-service categories
-
-Amenity bookings and visitor passes are excluded
-
-Exclude with reason
-
-Additional handling:
-
-Blank completion timestamps are valid for open requests.
-
-Case and whitespace variations will be normalised through documented rules.
-
-Entered priority will be retained for audit only.
-
-Reporting priority will use the approved category-to-priority mapping.
-
-Source files will not be modified.
+Reporting priority will be derived from approved category mapping
 
 5. Row-Check Reason Codes
 
@@ -937,327 +535,289 @@ Reason Code
 
 Description
 
-UNPARSEABLE_RAISED_ON
+MISSING_REQ_NO
 
-Raised timestamp cannot be parsed
+Request number is missing
 
-UNPARSEABLE_COMPLETED_ON
+INVALID_RAISED_ON
 
-Nonblank completion timestamp cannot be parsed
+Raised timestamp is invalid
+
+INVALID_COMPLETED_ON
+
+Completion timestamp cannot be parsed
 
 COMPLETED_BEFORE_RAISED
 
 Completion time is earlier than raised time
 
-MISSING_REQUIRED_REQUEST_ID
+DUPLICATE_REQUEST
 
-Request ID is missing
+Duplicate real request
+
+TEST_RECORD
+
+Test record excluded from reporting
+
+EXCLUDED_CATEGORY
+
+Excluded request category
 
 UNKNOWN_CATEGORY
 
-Category cannot be mapped
+Category mapping requires review
 
-UNKNOWN_SITE
-
-Nonblank site cannot be mapped
-
-UNKNOWN_STATUS
-
-Status cannot be mapped
-
-TEST_ROW_EXCLUDED
-
-TEST record excluded
-
-NON_SERVICE_CATEGORY_EXCLUDED
-
-Amenity booking or visitor pass excluded
-
-DUPLICATE_CHANNEL_COPY
-
-Duplicate channel copy of an existing request
-
-A blank SITE will be mapped to Unallocated and will not be rejected.
-
-A blank COMPLETED_ON will not be rejected solely because it is blank.
-
-Every set-aside row must have a reason code and a short explanation.
+Blank completion timestamps will not automatically be treated as rejected records.
 
 6. Business Measures and Calculations
 
-The following measures will be used in reporting and dashboard analysis.
+The platform will calculate the following measures:
 
-6.1 Request Volume
+Measure
 
-Count of service requests raised, completed and currently open.
+Proposed Calculation
 
-6.2 Completion Time
+Total Requests
 
-Time between request raised timestamp and completion timestamp. Median and 90th percentile completion time will be reported.
+Count of unique eligible requests
 
-6.3 SLA Compliance
+Completed Requests
 
-Percentage of eligible completed requests completed within the applicable site and priority target.
+Count of eligible completed requests
 
-6.4 SLA Breaches
+Open Requests
 
-Count of requests that exceed the applicable contractual completion time.
+Count of eligible requests without completion
 
-6.5 Backlog
+SLA Breaches
 
-Number of requests that remain open at a reporting date.
+Count of requests exceeding their applicable SLA target
 
-6.6 Backlog Ageing
+SLA Compliance %
 
-Age of an open request calculated from its raised timestamp to the reporting date.
+Requests within SLA / eligible requests × 100
 
-6.7 Pending Beyond SLA
+Average Response Time
 
-Number of open requests that have exceeded their applicable contractual target.
+Average response duration for eligible completed requests
 
-6.8 Weekly Request Position
+Backlog
 
-By site, report brought forward requests, requests raised, requests completed, pending requests and pending beyond contract time.
+Eligible open requests
 
-6.9 Priority-wise SLA Breaches
+Penalty Amount
 
-Show SLA breaches separately for P1, P2 and P3.
+Calculated penalty before monthly cap
 
-6.10 Penalty Exposure
+Final Penalty
 
-Calculate breach count multiplied by the applicable priority penalty rate, subject to the monthly site cap. Penalty exposure will be displayed in whole rupees.
+Lower of calculated penalty and monthly cap
 
-6.11 Emergency Requests
+Business rules:
 
-P1 emergency requests will be reported separately. Response-time performance cannot be fully calculated until a response timestamp or an approved alternative method is provided.
+Reporting month will be assigned using the request raised date.
 
-6.12 Hold Status
+The SLA clock will start when the request is raised.
 
-Current on-hold requests will be reported separately. Historical hold duration will not be inferred from the current status field.
+Working-hours calculations will follow the applicable site-level hours basis.
 
-All calculations will be defined in a documented DuckDB query or view layer and reused by reports and dashboards.
+Reporting priority will be derived from the approved category mapping, not directly from the source PRIORITY field.
+
+Amenity bookings and visitor passes will be excluded.
+
+TEST records will be excluded.
+
+Blank site values will be mapped to Unallocated.
+
+Duplicate requests received through different channels will count once.
+
+Penalties will be calculated in whole rupees.
+
+Percentages will be displayed to one decimal place.
+
+Resident names and mobile numbers will not appear in reports.
 
 7. Data Processing Flow
 
-The proposed processing flow is:
+The proposed pipeline will follow these steps:
 
-Receive the monthly CSV files and site-targets file.
+Read the monthly source CSV files.
 
 Record source filename and file checksum.
 
-Read source data without modifying the original files.
+Load source records into raw_requests.
 
-Store original records in the restricted raw table.
+Standardise column names and timestamp formats.
 
-Validate required fields and timestamp formats.
+Apply data validation rules.
 
-Standardise category, site and status values using approved mappings.
+Store rejected records in the rejects table with reason codes.
 
-Identify TEST and non-service records.
+Standardise site and category values.
 
-Identify duplicate channel copies.
+Identify and remove duplicate real requests.
 
-Store rejected or excluded rows with reason codes.
+Derive reporting priority using the approved category mapping.
 
-Load valid records into curated request facts.
+Calculate response duration and SLA status.
 
-Join request facts with site, category and calendar dimensions.
+Calculate applicable penalty amounts.
 
-Generate daily and weekly summaries.
+Load validated records into fact_requests.
 
-Generate monthly site statements and penalty calculations.
+Generate daily, weekly, and monthly aggregate tables.
 
-Reconcile source rows, loaded rows and set-aside rows.
-
-Publish approved dashboard and analytical outputs.
+Record execution results in run_log.
 
 8. Data Quality, Reconciliation and Audit
 
-The following controls will be implemented:
+The pipeline will maintain reconciliation between source, raw, rejected, and accepted records.
 
-Verify that all 12 monthly source files are available.
+The following checks will be performed:
 
-Reconcile the full source period against the expected total of 31,722 rows.
+Source row count will be compared with raw table row count.
 
-Check row counts for every individual source file.
+Valid and rejected records will be accounted for.
 
-Ensure that rows read equal rows loaded plus rows set aside.
+Duplicate handling will be recorded.
 
-Maintain source filename and source row number for row-level traceability.
+Monthly totals will be checked against source totals.
 
-Calculate file checksums to identify unchanged or replaced files.
+Selected site and month figures will be traceable to individual requests.
 
-Record every loading attempt in the run log.
+Penalty calculations will be checked manually for selected examples.
 
-Prevent duplicate processing of unchanged files.
-
-Investigate the different structure of the June 2026 file before loading.
-
-Ensure that loading the same month twice does not change existing results.
-
-Keep monthly published statements reproducible.
-
-Preserve original source files without modification.
+Each pipeline run will be recorded in run_log.
 
 8.1 File Replacement Handling
 
-If a source file is replaced or corrected:
+Each source file will be identified using its filename and checksum.
 
-Compare its checksum with the previously processed version.
+If a file is loaded again without any change, it should not create duplicate records.
 
-Record the new load attempt.
+If a source file is replaced, the pipeline will identify the changed checksum and reprocess the affected data in a controlled manner.
 
-Preserve the previous run history.
+8.2 Monthly Snapshot
 
-Apply an agreed replacement and reprocessing rule.
-
-Reconcile the resulting row counts and analytical figures.
+Published monthly statements will be stored as snapshots so that loading later months does not change previously published monthly figures.
 
 9. Privacy and Security
 
-The source data contains resident names and mobile numbers.
+The platform will follow these privacy principles:
 
-The following controls will be followed:
+Original source files will remain unchanged.
 
-Resident names and mobile numbers will remain restricted to raw data.
+Resident names and mobile numbers will be restricted to raw source storage.
 
-Personal data will not be copied into curated facts, dimensions or rejects.
+Personal information will not be included in analytical reports.
 
-Personal data must not appear in dashboard outputs.
+Access to raw data will be limited.
 
-Personal data must not appear in reports, logs, screenshots or GitHub.
-
-Raw source files must remain outside version control.
-
-Access to raw data must be restricted to authorised project members.
+Data processing and reporting will maintain traceability.
 
 10. Open Questions and Dependencies
 
-The following items require confirmation from the client or mentor before final calculations are approved.
+The following points require confirmation from the mentor or client before final implementation:
 
-No.
+What are the exact working hours and working days for each site?
 
-Open Question
+What is the approved category-to-priority mapping?
 
-Dependency
+How should completion timestamps outside working hours be handled?
 
-1
+Are emergency or P1 response timestamps available separately?
 
-Can completion timestamps be trusted when work is marked complete at shift end?
+Is there any request hold history or pause-duration information?
 
-Client confirmation
+What is the approved mapping for site and category aliases?
 
-2
+How should duplicate request numbers across channels be matched?
 
-What exact working days, hours and holidays apply to working-hours contracts?
+What is the correct interpretation of the different June 2026 file structure?
 
-Contract rules
+What is the agreed definition of a reporting week?
 
-3
-
-Which categories belong to P1, P2 and P3?
-
-Approved category mapping
-
-4
-
-How should emergency response be measured when response timestamps are unavailable?
-
-Client clarification
-
-5
-
-How can time on hold be measured when only current status is available?
-
-Additional source data or approved rule
-
-6
-
-Why does the June 2026 file have a different structure?
-
-Data investigation
-
-7
-
-How should duplicate request numbers with conflicting details be handled?
-
-Deduplication rule
-
-8
-
-What is the official reporting week definition?
-
-Client confirmation
-
-9
-
-How should replaced or corrected source files be handled?
-
-File version policy
-
-10
-
-What is the approved penalty calculation and monthly cap application rule?
-
-Contract confirmation
-
-No unconfirmed working-hours, priority or penalty assumptions will be treated as approved business rules.
+How should open requests be handled in monthly SLA and penalty calculations?
 
 11. Acceptance Criteria
 
-The proposed solution will be considered ready for Release 1.0 review when:
+The proposed solution will be considered ready for review when:
 
-All twelve monthly files are processed.
+All 31,722 source request rows are accounted for.
 
-Total source rows reconcile to 31,722.
+Repeated loading of the same file does not create duplicate records.
 
-Rows read equal rows loaded plus rows set aside.
+Three client-requested figures can be reproduced using SQL.
 
-Loading any month twice does not create duplicate results.
+Selected site and month SLA breaches can be traced to individual requests.
 
-Three selected business figures can be reproduced through SQL.
+Penalty calculations can be manually verified, including monthly cap application.
 
-Site and month SLA breaches can be traced to individual requests.
+April 2026 statement remains unchanged after October 2026 data is loaded.
 
-Penalty exposure matches a manual calculation, including the monthly cap.
+Resident names and mobile numbers are not exposed in reporting tables.
 
-The April 2026 statement remains unchanged after October 2026 is loaded.
+The pipeline can be rebuilt using a single command.
 
-No resident name or mobile number appears outside restricted raw files.
+The findings report answers the client's business question.
 
-The pipeline can be rebuilt from raw files with one command.
-
-Weekly site summaries show brought forward, raised, completed and pending requests.
-
-Backlog ageing and pending beyond SLA are available.
-
-Monthly statements show priority-wise breaches and penalty exposure.
-
-Source filename and row-level lineage are maintained.
-
-The client's business question is answered in the findings report.
-
-The client walkthrough and dashboard review are completed successfully.
+The solution is ready for a mentor and client walkthrough.
 
 12. Risks and Limitations
 
-Different timestamp formats may affect parsing accuracy.
+Risk
 
-Shift-end completion entries may not represent actual work completion time.
+Impact
 
-Working-hours calculations depend on approved site calendars.
+Proposed Handling
 
-Category-to-priority mapping is required for accurate SLA calculations.
+Inconsistent timestamps
 
-Missing response timestamps limit emergency response analysis.
+Incorrect response-time calculations
 
-Current hold status does not provide historical hold duration.
+Standardise and validate timestamps
 
-Duplicate request numbers may require manual review when source details conflict.
+Missing completion timestamps
 
-June 2026 requires additional structural investigation.
+Open request reporting
 
-Penalty calculations must be confirmed against contract rules.
+Treat as open requests
+
+Duplicate requests
+
+Incorrect request counts
+
+Apply deduplication rules
+
+Missing site values
+
+Incomplete site reporting
+
+Map to Unallocated
+
+Unconfirmed priority mapping
+
+Incorrect SLA calculations
+
+Obtain client approval
+
+Missing hold history
+
+SLA duration may be overstated
+
+Document limitation
+
+Different June file structure
+
+Loading errors
+
+Apply a separate parsing rule
+
+Missing emergency timestamps
+
+Incomplete emergency analysis
+
+Confirm available source data
 
 13. Approval
 
