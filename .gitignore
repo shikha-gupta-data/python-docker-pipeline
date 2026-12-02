@@ -1,11 +1,31 @@
+
 # Data files
 data/raw/
 data/clean/
 
 # Python
 .venv/
+venv/
+env/
 __pycache__/
 *.pyc
 
 # Jupyter
 .ipynb_checkpoints/
+
+# Environment variables
+.env
+
+# IDE settings
+.vscode/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Raw source data - never upload to GitHub
+data/raw/*.csv
+
+# Local DuckDB database
+*.duckdb
+*.duckdb.wal
