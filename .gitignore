@@ -17,3 +17,9 @@ env/
 # Operating system files
 .DS_Store
 Thumbs.db
+# Raw source data - never upload to GitHub
+data/raw/*.csv
+
+# Local DuckDB database
+*.duckdb
+*.duckdb.wal

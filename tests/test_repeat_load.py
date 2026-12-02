@@ -1,25 +1,36 @@
-def test_repeat_load_does_not_duplicate_rows():
-    records = []
 
-    def load_month(month_data):
-        for record in month_data:
-            if record not in records:
-                records.append(record)
+from pathlib import Path
 
-    november_data = [
-        {"req_no": "REQ001"},
-        {"req_no": "REQ002"},
-        {"req_no": "REQ003"},
-    ]
+import duckdb
 
-    load_month(november_data)
-    first_count = len(records)
+from pipeline import load_month
 
-    load_month(november_data)
-    second_count = len(records)
 
-    print(f"\nFirst load row count: {first_count}")
-    print(f"Second load row count: {second_count}")
+def test_repeat_load_does_not_duplicate_rows(tmp_path):
+    csv_file = (
+        Path(__file__).resolve().parents[1]
+        / "data"
+        / "raw"
+        / "AEFS_requests_2025_11.csv"
+    )
 
-    assert first_count == second_count
-    assert first_count == 3
+    assert csv_file.exists(), "November CSV file not found"
+
+    db_file = tmp_path / "test_pipeline.duckdb"
+
+    with duckdb.connect(str(db_file)) as connection:
+        first_run = load_month(csv_file, connection)
+        second_run = load_month(csv_file, connection)
+
+        assert first_run[0] == first_run[1]
+        assert first_run[1] == first_run[2]
+
+        assert second_run[0] == first_run[0]
+        assert second_run[1] == 0
+        assert second_run[2] == first_run[2]
+
+        run_count = connection.execute(
+            "SELECT COUNT(*) FROM run_log"
+        ).fetchone()[0]
+
+        assert run_count == 2
