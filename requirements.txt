@@ -1,3 +1,6 @@
 
-# Python project dependencies
-# No external packages are required for the initial pipeline stub.
+pandas
+duckdb
+pytest
+
+
